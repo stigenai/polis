@@ -1,4 +1,3 @@
-import crypto from 'crypto';
 import saml from '@boxyhq/saml20';
 import type { SAMLProfile } from '@boxyhq/saml20/dist/typings';
 import * as dbutils from '../db/utils';
@@ -31,16 +30,17 @@ export const extractSAMLResponseAttributes = async (
     // We map claims to our attributes id, email, firstName, lastName where possible. We also map original claims to raw
     attributes.claims = claims.map(attributes.claims);
 
-    // Some providers don't return the id in the assertion, we set it to a sha256 hash of the email
-    if (!attributes.claims.id && attributes.claims.email) {
-      attributes.claims.id = crypto.createHash('sha256').update(attributes.claims.email).digest('hex');
-    }
-
-    if (!attributes.claims.id) {
+    // Reject assertions without a NameID / subject id. Never derive an identity
+    // key from sha256(email) (FR-002 / stigen-auth-8g5.35).
+    if (!attributes.claims.id || !String(attributes.claims.id).trim()) {
       throw new Error(
-        'SAML assertion is missing both id (NameID) and email. Ensure the IdP is configured to send at least one of these attributes.'
+        'SAML assertion is missing required NameID (id). Email-derived subject fallback is not allowed.'
       );
     }
+  } else {
+    throw new Error(
+      'SAML assertion is missing required NameID (id). Email-derived subject fallback is not allowed.'
+    );
   }
 
   // we'll send a ripemd160 hash of the id, this can be used in the case of email missing it can be used as the local part
